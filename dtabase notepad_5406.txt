@@ -1,0 +1,276 @@
+#SARA MOHAMMED ALLAWATI 24S25132
+task2a.sql
+CONNECT SYSTEM
+ACCEPT staff_password CHAR PROMPT 'Enter new staff password: ' HIDE
+SET VERIFY OFF
+CREATE USER abq_staff IDENTIFIED BY "&staff_password";
+UNDEFINE staff_password
+
+CREATE ROLE abq_staff_role;
+GRANT CREATE SESSION TO abq_staff_role;
+GRANT abq_staff_role TO abq_staff;
+
+CREATE PROFILE abq_profile LIMIT
+    SESSIONS_PER_USER 2
+    IDLE_TIME 15
+    FAILED_LOGIN_ATTEMPTS 3
+    PASSWORD_LIFE_TIME 90;
+
+ALTER SYSTEM SET RESOURCE_LIMIT = TRUE;
+ALTER USER abq_staff ACCOUNT LOCK;
+SELECT username, account_status
+FROM dba_users WHERE username = 'ABQ_STAFF';
+
+ALTER USER abq_staff ACCOUNT UNLOCK;
+SELECT username, account_status
+FROM dba_users WHERE username = 'ABQ_STAFF';
+
+ALTER USER abq_staff PROFILE abq_profile;
+SELECT grantee, granted_role
+FROM dba_role_privs WHERE grantee = 'ABQ_STAFF';
+SELECT username, profile
+FROM dba_users WHERE username = 'ABQ_STAFF';
+task2b_tables.sql
+CONNECT SYSTEM
+ACCEPT owner_password CHAR PROMPT 'Enter new owner password: ' HIDE
+SET VERIFY OFF
+CREATE USER abq_owner
+IDENTIFIED BY "&owner_password"
+DEFAULT TABLESPACE USERS
+QUOTA 10M ON USERS;
+UNDEFINE owner_password
+
+GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW TO abq_owner;
+
+CONNECT abq_owner
+
+CREATE TABLE abq_classes (
+    class_id NUMBER PRIMARY KEY,
+    class_name VARCHAR2(20),
+    grade_level NUMBER
+);
+
+CREATE TABLE abq_students (
+    student_id NUMBER PRIMARY KEY,
+    student_name VARCHAR2(50),
+    class_id NUMBER REFERENCES abq_classes(class_id),
+    parent_phone VARCHAR2(15),
+    date_of_birth DATE
+);
+classes.csv
+class_id,class_name,grade_level
+101,Grade 5A,5
+102,Grade 6A,6
+103,Grade 7A,7
+students.csv
+student_id,student_name,class_id,parent_phone,date_of_birth
+1,Ahmed Ali,101,00000001,2016-03-12
+2,Maryam Said,101,00000002,2016-05-18
+3,Omar Khalid,102,00000003,2015-02-10
+4,Fatma Hassan,102,00000004,2015-07-22
+5,Noor Salim,103,00000005,2014-04-15
+classes.ctl
+OPTIONS (SKIP=1)
+LOAD DATA
+INFILE 'classes.csv'
+INTO TABLE abq_classes
+APPEND
+FIELDS TERMINATED BY ","
+(
+    class_id,
+    class_name,
+    grade_level
+)
+students.ctl
+OPTIONS (SKIP=1)
+LOAD DATA
+INFILE 'students.csv'
+INTO TABLE abq_students
+APPEND
+FIELDS TERMINATED BY ","
+(
+    student_id,
+    student_name,
+    class_id,
+    parent_phone,
+    date_of_birth DATE "YYYY-MM-DD"
+)
+task2b_load.txt
+cd /d C:\ABQ
+sqlldr userid=abq_owner control=classes.ctl log=classes.log
+sqlldr userid=abq_owner control=students.ctl log=students.log
+type classes.log
+type students.log
+task2b_view.sql
+CONNECT abq_owner
+SELECT * FROM abq_classes;
+SELECT * FROM abq_students;
+CREATE VIEW abq_student_view AS
+SELECT s.student_id, s.student_name, c.class_name, c.grade_level
+FROM abq_students s
+JOIN abq_classes c ON s.class_id = c.class_id;
+SELECT * FROM abq_student_view;
+GRANT SELECT ON abq_student_view TO abq_staff_role;
+
+CONNECT abq_staff
+SELECT * FROM abq_owner.abq_student_view;
+SELECT * FROM abq_owner.abq_students;
+database.py
+import sqlite3
+
+conn = sqlite3.connect("school.db")
+c = conn.cursor()
+
+c.execute("CREATE TABLE IF NOT EXISTS classes "
+          "(class_id INTEGER PRIMARY KEY, class_name TEXT, "
+          "grade_level INTEGER)")
+
+c.execute("CREATE TABLE IF NOT EXISTS students "
+          "(student_id INTEGER PRIMARY KEY, student_name TEXT, "
+          "class_id INTEGER, parent_phone TEXT, date_of_birth TEXT, "
+          "FOREIGN KEY (class_id) REFERENCES classes(class_id))")
+
+conn.commit()
+conn.close()
+print("Tables created successfully")
+insert.py
+import sqlite3
+import csv
+
+conn = sqlite3.connect("school.db")
+c = conn.cursor()
+
+f = open("classes.csv")
+data = csv.reader(f)
+next(data)
+for row in data:
+    c.execute("INSERT INTO classes VALUES (?, ?, ?)", row)
+f.close()
+
+f = open("students.csv")
+data = csv.reader(f)
+next(data)
+for row in data:
+    c.execute("INSERT INTO students VALUES (?, ?, ?, ?, ?)", row)
+f.close()
+
+conn.commit()
+conn.close()
+print("Records inserted successfully")
+view.py
+import sqlite3
+
+conn = sqlite3.connect("school.db")
+c = conn.cursor()
+
+c.execute("CREATE VIEW student_view AS "
+          "SELECT student_id, student_name, class_id FROM students")
+
+conn.commit()
+conn.close()
+print("View created successfully")
+app.py
+from flask import Flask
+import sqlite3
+
+app = Flask(__name__)
+
+@app.route('/')
+def home():
+    return """
+    <h1>ABQ Al Imtiaz Private School</h1>
+    <a href="/students">Students</a><br>
+    <a href="/classes">Classes</a><br>
+    <a href="/view">Student View</a>
+    """
+
+@app.route('/students')
+def students():
+    conn = sqlite3.connect("school.db")
+    c = conn.cursor()
+    c.execute("SELECT student_id, student_name, class_id FROM students")
+    data = c.fetchall()
+    conn.close()
+
+    html = "<h1>Students</h1>"
+    html += "<table border='1'>"
+    html += "<tr><th>ID</th><th>Name</th><th>Class ID</th></tr>"
+    for row in data:
+        html += "<tr>"
+        for item in row:
+            html += "<td>" + str(item) + "</td>"
+        html += "</tr>"
+    html += "</table><br>"
+    html += '<a href="/">Back to Home</a>'
+    return html
+@app.route('/classes')
+def classes():
+    conn = sqlite3.connect("school.db")
+    c = conn.cursor()
+    c.execute("SELECT * FROM classes")
+    data = c.fetchall()
+    conn.close()
+
+    html = "<h1>Classes</h1>"
+    html += "<table border='1'>"
+    html += "<tr><th>Class ID</th><th>Class Name</th>"
+    html += "<th>Grade</th></tr>"
+    for row in data:
+        html += "<tr>"
+        for item in row:
+            html += "<td>" + str(item) + "</td>"
+        html += "</tr>"
+    html += "</table><br>"
+    html += '<a href="/">Back to Home</a>'
+    return html
+
+@app.route('/view')
+def view():
+    conn = sqlite3.connect("school.db")
+    c = conn.cursor()
+    c.execute("SELECT * FROM student_view")
+    data = c.fetchall()
+    conn.close()
+
+    html = "<h1>Student view</h1>"
+    html += "<table border='1'>"
+    html += "<tr><th>ID</th><th>Name</th><th>Class ID</th></tr>"
+    for row in data:
+        html += "<tr>"
+        for item in row:
+            html += "<td>" + str(item) + "</td>"
+        html += "</tr>"
+    html += "</table><br>"
+    html += '<a href="/">Back to Home</a>'
+    return html
+
+app.run()
+task2d_01_prepare.sql
+CONNECT SYSTEM
+GRANT READ, WRITE ON DIRECTORY DATA_PUMP_DIR TO abq_owner;
+
+CONNECT abq_owner
+SELECT * FROM abq_students;
+SELECT * FROM abq_classes;
+task2d_02_export.cmd
+expdp abq_owner DIRECTORY=DATA_PUMP_DIR DUMPFILE=school.dmp ^
+LOGFILE=backup.log TABLES=abq_students,abq_classes
+task2d_03_delete.sql
+DELETE FROM abq_students;
+COMMIT;
+SELECT * FROM abq_students;
+task2d_04_import.cmd
+impdp abq_owner DIRECTORY=DATA_PUMP_DIR DUMPFILE=school.dmp ^
+LOGFILE=recovery.log TABLES=abq_students CONTENT=DATA_ONLY ^
+TABLE_EXISTS_ACTION=APPEND
+task2d_05_verify.sql
+SELECT * FROM abq_students;
+requirements.txt
+Flask
+run_commands.txt
+cd /d C:\ABQ
+python -m pip install -r requirements.txt
+python database.py
+python insert.py
+python view.py
+python app.py
