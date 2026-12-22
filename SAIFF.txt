@@ -1,0 +1,114 @@
+# AUTHOR SAIF ALKHARUSI - 22F22866
+from flask import Flask, render_template_string
+import sqlite3
+from pathlib import Path
+
+app = Flask(__name__)
+DB = Path(__file__).with_name("school.db")
+
+# Create the tables, insert sample records and create the view.
+with sqlite3.connect(DB) as conn:
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS fee_records (
+        invoice_id INTEGER PRIMARY KEY,
+        student_id INTEGER NOT NULL,
+        total_fees REAL NOT NULL,
+        amount_paid REAL NOT NULL,
+        balance REAL NOT NULL,
+        payment_date TEXT NOT NULL,
+        CHECK (total_fees >= 0 AND amount_paid >= 0),
+        CHECK (amount_paid <= total_fees),
+        CHECK (balance = total_fees - amount_paid)
+    );
+    CREATE TABLE IF NOT EXISTS class_subject_info (
+        class_id INTEGER NOT NULL,
+        class_name TEXT NOT NULL,
+        grade INTEGER NOT NULL,
+        subject_name TEXT NOT NULL,
+        teacher_name TEXT NOT NULL,
+        PRIMARY KEY (class_id, subject_name)
+    );
+    INSERT OR IGNORE INTO fee_records VALUES
+        (2001, 601, 850, 850, 0, '2026-09-02'),
+        (2002, 602, 950, 700, 250, '2026-09-04'),
+        (2003, 603, 1100, 800, 300, '2026-09-07'),
+        (2004, 604, 1050, 1050, 0, '2026-09-09'),
+        (2005, 605, 1200, 450, 750, '2026-09-13');
+    INSERT OR IGNORE INTO class_subject_info VALUES
+        (201, '4B', 4, 'Mathematics', 'Teacher F'),
+        (201, '4B', 4, 'Science', 'Teacher G'),
+        (202, '8C', 8, 'English', 'Teacher H'),
+        (202, '8C', 8, 'Physics', 'Teacher I'),
+        (203, '9A', 9, 'Computer Science', 'Teacher J');
+    CREATE VIEW IF NOT EXISTS public_class_view AS
+        SELECT class_name, grade, subject_name FROM class_subject_info;
+    """)
+
+PAGE = """
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} | School Management System</title>
+<style>
+body { font-family: Arial, sans-serif; margin: 35px; background: #f5f7fa; }
+main { max-width: 1000px; margin: auto; background: white; padding: 26px; }
+nav a { display: inline-block; padding: 10px; margin-right: 8px; background: #e9f1f8; }
+table { border-collapse: collapse; width: 100%; margin-top: 16px; }
+th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: left; }
+th { color: white; background: #244969; }
+</style>
+</head>
+<body><main>
+<h1>ABQ Al Imtiaz Private School</h1>
+<p>School Management System - Task 2c</p>
+<nav>
+<a href="/">Home</a>
+<a href="/fees">Fee Records</a>
+<a href="/classes">Class and Subject Information</a>
+<a href="/view">Public Class View</a>
+</nav>
+<h2>{{ title }}</h2>
+{% if query %}
+<p><code>{{ query }}</code></p>
+<table>
+<tr>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr>
+{% for row in rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+<p>{{ rows|length }} records displayed.</p>
+{% else %}
+<p>Select one of the links above.</p>
+{% endif %}
+<p><small>Demonstration data only.</small></p>
+</main></body></html>
+"""
+
+def show_table(title, query):
+    with sqlite3.connect(DB) as conn:
+        cursor = conn.execute(query)
+        columns = [item[0] for item in cursor.description]
+        rows = cursor.fetchall()
+    return render_template_string(PAGE, title=title, query=query,
+                                  columns=columns, rows=rows)
+
+@app.route("/")
+def home():
+    return render_template_string(PAGE, title="Home", query=None)
+
+@app.route("/fees")
+def fees():
+    return show_table("Fee Records",
+                      "SELECT * FROM fee_records ORDER BY invoice_id")
+
+@app.route("/classes")
+def classes():
+    return show_table("Class and Subject Information",
+                      "SELECT * FROM class_subject_info ORDER BY class_id, subject_name")
+
+@app.route("/view")
+def public_view():
+    return show_table("Public Class View",
+                      "SELECT * FROM public_class_view ORDER BY class_name, subject_name")
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=5000)
